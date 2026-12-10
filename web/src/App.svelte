@@ -3,10 +3,13 @@
   import { app, startPolling } from './lib/state.svelte.js'
   import Sessions from './Sessions.svelte'
   import Participants from './Participants.svelte'
+  import Play from './Play.svelte'
+  import Screen from './Screen.svelte'
 
   const tabs = [
     { id: 'sessie', label: 'Sessie' },
     { id: 'deelnemers', label: 'Deelnemers' },
+    { id: 'spel', label: 'Spel' },
   ]
 
   let route = $state(location.hash.slice(2) || 'sessie')
@@ -21,6 +24,9 @@
   const sessionName = $derived(app.session?.name)
 </script>
 
+{#if route.startsWith('scherm')}
+  <Screen sessionId={route.split('/')[1] || app.sessionId} />
+{:else}
 <div class="shell">
   <header>
     <div class="brand">Spelavond</div>
@@ -44,6 +50,8 @@
   <div class="content">
     {#if route === 'deelnemers'}
       <Participants />
+    {:else if route === 'spel'}
+      <Play />
     {:else}
       <Sessions />
     {/if}
@@ -55,6 +63,7 @@
     {/each}
   </nav>
 </div>
+{/if}
 
 <style>
   .shell { min-height: 100vh; display: flex; flex-direction: column; }

@@ -38,6 +38,8 @@ function dutch(message) {
     ['is already used by another clicker', 'Dit nummer is al in gebruik.'],
     ['name is empty', 'Vul een naam in.'],
     ['the map needs', 'De knoppen moeten zes cijfers van 1 tot 6 zijn.'],
+    ['a game is already playing', 'Er speelt al een spel in deze sessie.'],
+    ['no game is playing', 'Er speelt geen spel.'],
     ['no free pairing code', 'Geen vrije koppelcode. Probeer het zo opnieuw.'],
   ]
   for (const [needle, text] of table) if (message.includes(needle)) return text
@@ -59,5 +61,8 @@ export const api = {
   setNumber: (mac, number) => call('PUT', `/clickers/${encodeURIComponent(mac)}/number`, { number }),
   setButtonMap: (mac, map) => call('PUT', `/clickers/${encodeURIComponent(mac)}/button-map`, { map }),
   setDefective: (mac, defective) => call('PUT', `/clickers/${encodeURIComponent(mac)}/defective`, { defective }),
+  games: () => call('GET', '/games'),
+  startRun: (sessionId, gameId) => call('POST', `/sessions/${sessionId}/run`, { game_id: gameId }),
+  runCommand: (sessionId, body) => call('POST', `/sessions/${sessionId}/run/command`, body),
   recent: (limit = 12) => call('GET', `/events/recent?limit=${limit}`),
 }

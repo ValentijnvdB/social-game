@@ -13,7 +13,8 @@ from collections.abc import Callable
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
-from . import sessions
+from . import play, sessions
+from .games import GameRegistry
 from .hub import Hub
 from .ingest import led_command
 
@@ -43,23 +44,36 @@ class ButtonMap(BaseModel):
     map: list[int] | None
 
 
+class StartRun(BaseModel):
+    game_id: str
+
+
+class RunCommand(BaseModel):
+    cmd: str                       # next, prev, clear or end
+    page: int | None = None        # the page the leader saw (next, prev)
+    action_id: str | None = None   # the action the leader saw (clear)
+
+
 class DefectiveFlag(BaseModel):
     defective: bool
 
 
-def create_router(conn: sqlite3.Connection, hub: Hub, now_us: Callable[[], int]) -> APIRouter:
+def create_router(conn: sqlite3.Connection, hub: Hub, now_us: Callable[[], int], registry: GameRegistry,
+                  notify: Callable[[], None] = lambda: None) -> APIRouter:
     router = APIRouter(prefix="/api")
 
     def guard(fn):
         """Translate service errors to HTTP errors."""
         try:
             return fn()
-        except sessions.NotFound as exc:
+        except (sessions.NotFound, play.NotFound) as exc:
             raise HTTPException(404, f"not found: {exc}")
-        except sessions.Conflict as exc:
+        except (sessions.Conflict, play.Conflict) as exc:
             raise HTTPException(409, str(exc))
         except ValueError as exc:
             raise HTTPException(422, str(exc))
+        finally:
+            notify()                       # screens refresh after anything that may have changed
 
     def with_live_code(p: dict) -> dict:
         """Hide a pairing code that has expired."""
@@ -123,6 +137,24 @@ def create_router(conn: sqlite3.Connection, hub: Hub, now_us: Callable[[], int])
         p = guard(lambda: sessions.release_clicker(conn, participant_id, now_us()))
         led(before["clicker_mac"], paired=False)
         return p
+
+    @router.get("/games")
+    async def list_games():
+        return registry.listing()
+
+    @router.get("/sessions/{session_id}/play")
+    async def get_play_state(session_id: str):
+        return guard(lambda: play.state(conn, registry, session_id, now_us()))
+
+    @router.post("/sessions/{session_id}/run", status_code=201)
+    async def start_run(session_id: str, body: StartRun):
+        guard(lambda: play.start_run(conn, registry, session_id, body.game_id, now_us()))
+        return play.state(conn, registry, session_id, now_us())
+
+    @router.post("/sessions/{session_id}/run/command")
+    async def run_command(session_id: str, body: RunCommand):
+        guard(lambda: play.command(conn, registry, session_id, body.cmd, now_us(), page=body.page, action_id=body.action_id))
+        return play.state(conn, registry, session_id, now_us())
 
     @router.get("/status")
     async def status():

@@ -1,0 +1,11 @@
+{
+  "id": "test-clicker",
+  "name": "Test je clicker",
+  "description": "Druk op een cijfer en zie meteen je naam en je getal op het scherm.",
+  "min_players": 1,
+  "max_players": 200,
+  "duration_min": 2,
+  "difficulty": 1,
+  "digits": 2,
+  "fields": [{"key": "name", "label": "Naam", "required": true, "visibility": "public"}]
+}

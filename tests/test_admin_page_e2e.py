@@ -236,3 +236,53 @@ def test_button_map_preset_and_learning_by_pressing(live, browser):
     assert stored_map() == [6, 5, 4, 3, 2, 1]
     assert errors == []
     page.close()
+
+
+def test_game_screen_follows_the_leader(live, browser):
+    server, bridge = live
+    leader = browser.new_page(viewport={"width": 1280, "height": 800})
+    errors = []
+    leader.on("pageerror", lambda e: errors.append(str(e)))
+    leader.goto(server.url)
+    leader.get_by_label("Naam van de sessie").fill("Quizavond")
+    leader.get_by_role("button", name="Sessie maken").click()
+    leader.get_by_role("heading", name="Deelnemers").wait_for()
+    new = leader.get_by_label("Naam van een nieuwe deelnemer")
+    new.fill("Anouk")
+    new.press("Enter")
+    bridge.hello(MAC_A)
+    leader.get_by_label("Stickernummer van " + MAC_A).wait_for()
+    leader.get_by_label("Clicker kiezen uit lijst").select_option(MAC_A)
+    leader.get_by_text(MAC_A[-8:]).first.wait_for()
+
+    # the room screen is a separate page that follows the session
+    leader.get_by_role("link", name="Spel").first.click()
+    leader.get_by_role("heading", name="Spel").wait_for()
+    screen_url = leader.get_by_role("link", name="#/scherm/").get_attribute("href")
+    screen = browser.new_page(viewport={"width": 1280, "height": 720})
+    screen.on("pageerror", lambda e: errors.append(str(e)))
+    screen.goto(screen_url)
+    screen.get_by_text("Het spel begint zo.").wait_for()
+
+    leader.get_by_role("button", name="Start").click()
+    screen.get_by_role("heading", name="Test je clicker").wait_for()
+    leader.get_by_role("button", name="Volgende").click()
+    screen.get_by_role("heading", name="Zo werkt het").wait_for()
+    leader.get_by_role("button", name="Volgende").click()
+    screen.get_by_role("heading", name="Druk op een cijfer op je clicker").wait_for()
+
+    bridge.press(MAC_A, 4)
+    screen.locator(".chip").get_by_text("Anouk").wait_for()
+    expect(screen.locator(".chip")).to_contain_text("4")
+    expect(screen.locator(".bar .label")).to_have_text("4")
+    expect(leader.get_by_text("1 van 1 deelnemers hebben gekozen")).to_be_visible()
+    shot(screen, "screen-action")
+    shot(leader, "leader-play")
+
+    leader.get_by_role("button", name="Keuzes wissen").click()
+    screen.get_by_text("Nog geen keuzes").wait_for()
+
+    leader.once("dialog", lambda d: d.accept())
+    leader.get_by_role("button", name="Stop spel").click()
+    screen.get_by_text("Het spel begint zo.").wait_for()
+    assert errors == []
