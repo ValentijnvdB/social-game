@@ -14,7 +14,7 @@ from typing import Any
 
 from . import sessions
 from .events import load_events
-from .games import Game, GameRegistry
+from .games import Game, GameRegistry, public_page
 from .ingest import master_to_server_us
 from .numbers import GAP_US, LONG_US, assemble
 
@@ -171,12 +171,30 @@ def _choice(numbers: list[dict], game: Game, since_us: int, until_us: int | None
 
 # ---- the state that screens show --------------------------------------------------------------------
 
+def _windows(conn: sqlite3.Connection, run: sqlite3.Row, pages: list[dict], now_us: int) -> dict[int, tuple[int, int | None]]:
+    """The time window of the latest action on every action page that has been visited.
+    Going back to a page and clearing starts a new action there; the latest one counts."""
+    out: dict[int, tuple[int, int | None]] = {}
+    rows = conn.execute("SELECT page_index, start_us, end_us FROM actions WHERE run_id = ? ORDER BY start_us, rowid",
+                        (run["id"],)).fetchall()
+    for r in rows:
+        if r["page_index"] >= len(pages):
+            continue
+        end = r["end_us"]
+        duration = pages[r["page_index"]].get("duration_sec")
+        if duration is not None:
+            limit = r["start_us"] + int(duration * 1_000_000)
+            end = limit if end is None else min(end, limit)
+        out[r["page_index"]] = (r["start_us"], end)
+    return out
+
+
 def state(conn: sqlite3.Connection, registry: GameRegistry, session_id: str, now_us: int) -> dict:
     session = conn.execute("SELECT id, name FROM sessions WHERE id = ?", (session_id,)).fetchone()
     if session is None:
         raise NotFound("session")
     out: dict[str, Any] = {"session": {"id": session["id"], "name": session["name"]}, "server_time_us": now_us,
-                           "run": None, "participants": [], "last_presses": []}
+                           "run": None, "participants": [], "last_presses": [], "standings": []}
     run = get_run(conn, session_id)
     game = registry.get(run["game_id"]) if run else None
     ctx = _ctx(conn, session_id, game, now_us) if game else None
@@ -191,53 +209,75 @@ def state(conn: sqlite3.Connection, registry: GameRegistry, session_id: str, now
                                 (session_id,)).fetchone()[0]
 
     recent_since = now_us - RECENT_US
-    action = window_start = window_end = None
-    page = None
+    pages: list[dict] = []
+    page_index = None
+    windows: dict[int, tuple[int, int | None]] = {}
     if run:
         pages = game.pages(ctx)
-        page = pages[run["page_index"]]
-        out["run"] = {
-            "id": run["id"], "game": {"id": game.id, "name": game.name, "digits": game.digits},
-            "page_index": run["page_index"], "page_count": len(pages), "page": page,
-            "titles": [p.get("title") or p["kind"] for p in pages],
-        }
-        if page["kind"] == "action":
-            action = _current_action(conn, run)
-            window_start = action["start_us"]
-            duration = page.get("duration_sec")
-            window_end = action["end_us"]
-            if duration is not None:
-                limit = action["start_us"] + int(duration * 1_000_000)
-                window_end = limit if window_end is None else min(window_end, limit)
-            out["run"]["action"] = {
-                "id": action["id"], "start_us": window_start, "duration_sec": duration,
-                "remaining_sec": None if duration is None or window_end is None else max(0.0, (window_end - now_us) / 1e6),
-                "ended": window_end is not None and window_end <= now_us,
-            }
+        page_index = run["page_index"]
+        windows = _windows(conn, run, pages, now_us)
+    since = min([recent_since] + [w[0] for w in windows.values()])
 
-    choices: dict[str, dict] = {}
+    choices_by_page: dict[int, dict[str, dict]] = {i: {} for i in windows}
     latest: list[dict] = []
     for p in paired:
-        since = min(recent_since, window_start) if window_start is not None else recent_since
         numbers = participant_numbers(conn, p["clicker_mac"], since, now_us)
-        mine = None
-        if window_start is not None:
-            mine = _choice(numbers, game, window_start, window_end)
+        for i, (start, end) in windows.items():
+            mine = _choice(numbers, game, start, end)
             if mine:
-                choices[p["id"]] = mine
+                choices_by_page[i][p["id"]] = mine
         recent = [n for n in numbers if n["ts_us"] >= recent_since]
         if recent:
             latest.append({"participant": p["name"], "participant_id": p["id"], "digits": recent[-1]["digits"],
                            "ts_us": recent[-1]["ts_us"], "final": recent[-1]["final"]})
         label = f"#{p['number']}" if p["number"] is not None else p["clicker_mac"][-8:]
-        out["participants"].append({"id": p["id"], "name": p["name"], "clicker": label,
-                                    "choice": ({"digits": mine["digits"], "final": mine["final"]} if mine else None)})
+        out["participants"].append({"id": p["id"], "name": p["name"], "clicker": label, "choice": None})
     latest.sort(key=lambda r: r["ts_us"], reverse=True)
     out["last_presses"] = latest[:5]
-    out["counts"] = {"active": total_active, "with_clicker": len(paired), "chosen": len(choices)}
 
-    if run and page["kind"] == "action":
-        plain = {pid: {"digits": c["digits"], "ts_us": c["ts_us"]} for pid, c in choices.items()}
-        out["run"]["feedback"] = game.feedback(page, plain, ctx)
-        out["run"]["action"]["id"] = action["id"]
+    def plain(chosen: dict) -> dict:
+        return {pid: {"digits": c["digits"], "ts_us": c["ts_us"]} for pid, c in chosen.items()}
+
+    if run:
+        page = pages[page_index]
+        out["run"] = {
+            "id": run["id"], "game": {"id": game.id, "name": game.name, "digits": game.digits},
+            "page_index": page_index, "page_count": len(pages), "page": public_page(page),
+            "titles": [p.get("title") or p["kind"] for p in pages],
+        }
+        current = choices_by_page.get(page_index, {}) if page["kind"] == "action" else {}
+        for entry in out["participants"]:
+            c = current.get(entry["id"])
+            entry["choice"] = {"digits": c["digits"], "final": c["final"]} if c else None
+        out["counts"] = {"active": total_active, "with_clicker": len(paired), "chosen": len(current)}
+
+        if page["kind"] == "action":
+            start, end = windows[page_index]
+            action = _current_action(conn, run)
+            duration = page.get("duration_sec")
+            out["run"]["action"] = {
+                "id": action["id"], "start_us": start, "duration_sec": duration,
+                "remaining_sec": None if duration is None or end is None else max(0.0, (end - now_us) / 1e6),
+                "ended": end is not None and end <= now_us,
+            }
+            out["run"]["feedback"] = game.feedback(page, plain(current), ctx)
+        elif page.get("about") is not None:
+            out["run"]["feedback"] = game.feedback(page, plain(choices_by_page.get(page["about"], {})), ctx)
+
+        # Standing: points of the action pages before the current page. The page that is open
+        # now is left out, so the standing never gives away answers before the reveal.
+        if game.has_score:
+            total: dict[str, int] = {}
+            for i, chosen in choices_by_page.items():
+                if i >= page_index:
+                    continue
+                for pid, pts in game.score(pages[i], plain(chosen), ctx).items():
+                    total[pid] = total.get(pid, 0) + pts
+            names = {p["id"]: p["name"] for p in paired}
+            ranking = sorted(((names.get(pid, pid), pts, pid) for pid, pts in total.items() if pid in names),
+                             key=lambda r: (-r[1], r[0]))
+            ranking += [(n, 0, pid) for pid, n in names.items() if pid not in total]
+            out["standings"] = [{"participant_id": pid, "name": n, "points": pts} for n, pts, pid in ranking]
+    else:
+        out["counts"] = {"active": total_active, "with_clicker": len(paired), "chosen": 0}
     return out

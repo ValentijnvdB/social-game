@@ -237,7 +237,7 @@ def test_stopped_participant_and_clickers_without_owner_do_not_count(table):
 def test_api_and_live_websocket(tmp_path):
     app = create_app(tmp_path / "s.sqlite", durable=False, web_dir=None)
     with TestClient(app) as client:
-        assert [g["id"] for g in client.get("/api/games").json()] == ["test-clicker"]
+        assert {g["id"] for g in client.get("/api/games").json()} == {"quiz", "test-clicker"}
         sid = client.post("/api/sessions", json={"name": "Live"}).json()["id"]
         anna = client.post(f"/api/sessions/{sid}/participants", json={"name": "Anna"}).json()
         with client.websocket_connect("/ws/bridge") as bridge:
@@ -279,3 +279,74 @@ def test_api_and_live_websocket(tmp_path):
         with pytest.raises(Exception):
             with client.websocket_connect("/ws/session/nope"):
                 pass
+
+
+# ---- the quiz -------------------------------------------------------------------------------------------
+
+def to_page(env, index):
+    run = st(env)["run"]
+    while run["page_index"] < index:
+        run = cmd(env, "next", page=run["page_index"])["run"]
+    return run
+
+
+def test_quiz_scores_reveals_and_never_leaks_the_answer(table):
+    play.start_run(table.conn, table.registry, table.sid, "quiz", table.now)
+    run = to_page(table, 2)                                         # question 1: Amsterdam is option 2
+    assert run["page"]["kind"] == "action" and run["page"]["options"][1] == "Amsterdam"
+    assert not any(k.startswith("_") for k in run["page"])          # the answer is not in the state
+    assert "answer" not in json.dumps(st(table))                    # ... anywhere in it
+
+    table.now += SEC
+    table.press(MAC_A, 2)
+    table.now += SEC
+    table.press(MAC_B, 3)
+    table.now += SEC
+    s = st(table)
+    assert s["run"]["feedback"] == {}                               # no bars before the reveal
+    assert s["counts"]["chosen"] == 2
+    assert [r["points"] for r in s["standings"]] == [0, 0]          # the open question is not counted yet
+
+    reveal = cmd(table, "next", page=2)
+    assert reveal["run"]["page"]["answer"] == 2 and "Amsterdam" in reveal["run"]["page"]["text"]
+    assert reveal["run"]["feedback"]["bars"] == {"1": 0, "2": 1, "3": 1, "4": 0}
+    assert reveal["run"]["feedback"]["highlight"] == "2"
+    assert [(r["name"], r["points"]) for r in reveal["standings"]] == [("Anna", 1), ("Bram", 0)]
+
+    # question 2 (the spider, option 2): Bram is right, Anna changes her mind to the right one too
+    cmd(table, "next", page=3)
+    table.now += SEC
+    table.press(MAC_A, 1)
+    table.now += SEC
+    table.press(MAC_A, 2)
+    table.now += SEC
+    table.press(MAC_B, 2)
+    table.now += SEC
+    cmd(table, "next", page=4)
+    assert [(r["name"], r["points"]) for r in st(table)["standings"]] == [("Anna", 2), ("Bram", 1)]
+
+    final = to_page(table, st(table)["run"]["page_count"] - 1)
+    assert final["page"]["kind"] == "result"
+    assert [(r["name"], r["points"]) for r in st(table)["standings"]] == [("Anna", 2), ("Bram", 1)]
+
+
+def test_quiz_ranking_ties_and_people_who_never_answered(table):
+    play.start_run(table.conn, table.registry, table.sid, "quiz", table.now)
+    to_page(table, 2)
+    table.now += SEC
+    table.press(MAC_B, 2)
+    table.now += SEC
+    cmd(table, "next", page=2)
+    # Anna did not answer: she scores nothing but still appears in the standing
+    assert [(r["name"], r["points"]) for r in st(table)["standings"]] == [("Bram", 1), ("Anna", 0)]
+
+
+def test_quiz_choice_outside_the_options_is_wrong_and_counts_no_bar(table):
+    play.start_run(table.conn, table.registry, table.sid, "quiz", table.now)
+    to_page(table, 4)                                               # question 2 has three options
+    table.now += SEC
+    table.press(MAC_A, 6)
+    table.now += SEC
+    reveal = cmd(table, "next", page=4)
+    assert sum(reveal["run"]["feedback"]["bars"].values()) == 0
+    assert [(r["name"], r["points"]) for r in reveal["standings"]] == [("Anna", 0), ("Bram", 0)]

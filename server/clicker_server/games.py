@@ -16,6 +16,12 @@ DEFAULT_GAMES_DIR = Path(__file__).resolve().parents[2] / "games"
 PAGE_KINDS = {"intro", "explain", "info", "action", "result"}
 
 
+def public_page(page: dict) -> dict:
+    """A page as screens may see it: keys that start with an underscore (such as the correct
+    answer of a question) are private to the game and never leave the server."""
+    return {k: v for k, v in page.items() if not k.startswith("_")}
+
+
 @dataclass
 class Game:
     id: str
@@ -37,6 +43,8 @@ class Game:
         return pages
 
     def feedback(self, page: dict, choices: dict, ctx: dict) -> dict:
+        """What the page draws. Called for action pages, and for info pages that have an
+        `about` (the index of an action page whose choices they look back on)."""
         fn = getattr(self.module, "feedback", None)
         if fn is not None:
             return fn(page, choices, ctx)
@@ -44,6 +52,15 @@ class Game:
         for choice in choices.values():
             bars[choice["digits"]] = bars.get(choice["digits"], 0) + 1
         return {"bars": dict(sorted(bars.items(), key=lambda kv: int(kv[0])))}
+
+    def score(self, page: dict, choices: dict, ctx: dict) -> dict[str, int]:
+        """Points per participant id for one action page. Games without score() give none."""
+        fn = getattr(self.module, "score", None)
+        return dict(fn(page, choices, ctx)) if fn is not None else {}
+
+    @property
+    def has_score(self) -> bool:
+        return hasattr(self.module, "score")
 
     def is_valid_choice(self, digits: str) -> bool:
         """A choice is valid when it has at most `digits` digits and, if the game lists its

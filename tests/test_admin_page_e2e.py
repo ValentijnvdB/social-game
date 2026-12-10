@@ -29,11 +29,12 @@ MAC_B = "A0:F2:62:D9:BA:7C"
 
 
 class LiveServer:
-    def __init__(self, tmp_path):
+    def __init__(self, tmp_path, games_dir=None):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
-        self.app = create_app(tmp_path / "s.sqlite", durable=False, web_dir=WEB_DIST)
+        self.app = create_app(tmp_path / "s.sqlite", durable=False, web_dir=WEB_DIST,
+                              **({"games_dir": games_dir} if games_dir else {}))
         self.server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=self.port, log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
         self.thread.start()
@@ -264,7 +265,7 @@ def test_game_screen_follows_the_leader(live, browser):
     screen.goto(screen_url)
     screen.get_by_text("Het spel begint zo.").wait_for()
 
-    leader.get_by_role("button", name="Start").click()
+    leader.locator(".game", has_text="Test je clicker").get_by_role("button", name="Start").click()
     screen.get_by_role("heading", name="Test je clicker").wait_for()
     leader.get_by_role("button", name="Volgende").click()
     screen.get_by_role("heading", name="Zo werkt het").wait_for()
@@ -286,3 +287,69 @@ def test_game_screen_follows_the_leader(live, browser):
     leader.get_by_role("button", name="Stop spel").click()
     screen.get_by_text("Het spel begint zo.").wait_for()
     assert errors == []
+
+
+def test_quiz_on_the_screen(live, browser):
+    server, bridge = live
+    leader = browser.new_page(viewport={"width": 1280, "height": 800})
+    errors = []
+    leader.on("pageerror", lambda e: errors.append(str(e)))
+    leader.goto(server.url)
+    leader.get_by_label("Naam van de sessie").fill("Quizavond")
+    leader.get_by_role("button", name="Sessie maken").click()
+    leader.get_by_role("heading", name="Deelnemers").wait_for()
+    new = leader.get_by_label("Naam van een nieuwe deelnemer")
+    new.fill("Anouk")
+    new.press("Enter")
+    bridge.hello(MAC_A)
+    leader.get_by_label("Stickernummer van " + MAC_A).wait_for()
+    leader.get_by_label("Clicker kiezen uit lijst").select_option(MAC_A)
+    leader.get_by_text(MAC_A[-8:]).first.wait_for()
+    leader.get_by_role("link", name="Spel").first.click()
+    screen = browser.new_page(viewport={"width": 1280, "height": 720})
+    screen.on("pageerror", lambda e: errors.append(str(e)))
+    screen.goto(leader.get_by_role("link", name="#/scherm/").get_attribute("href"))
+    leader.locator(".game", has_text="Meerkeuzevragen").get_by_role("button", name="Start").click()
+    screen.get_by_role("heading", name="Quiz").wait_for()
+    leader.get_by_role("button", name="Volgende").click()
+    screen.get_by_role("heading", name="Zo werkt het").wait_for()
+    leader.get_by_role("button", name="Volgende").click()
+    screen.get_by_role("heading", name="Wat is de hoofdstad van Nederland?").wait_for()
+    expect(screen.locator(".options li")).to_have_count(4)
+    assert "Amsterdam" in screen.locator(".options").inner_text()
+    shot(screen, "quiz-question")
+
+    bridge.press(MAC_A, 2)
+    expect(leader.get_by_text("1 van 1 deelnemers hebben gekozen")).to_be_visible()
+    leader.get_by_role("button", name="Volgende").click()
+    screen.get_by_text("Het goede antwoord is 2: Amsterdam").wait_for()
+    expect(screen.locator(".options li.right")).to_have_text("2Amsterdam")
+    expect(screen.locator(".standings li").first).to_contain_text("Anouk")
+    expect(screen.locator(".standings li b")).to_have_text("1")
+    shot(screen, "quiz-reveal")
+    assert errors == []
+
+
+def test_screen_says_when_the_time_is_over(tmp_path, browser):
+    games = tmp_path / "games" / "fast"
+    games.mkdir(parents=True)
+    (games / "manifest.json").write_text(json.dumps({"id": "fast", "name": "Snel", "description": "Kort", "digits": 1}))
+    (games / "game.py").write_text("def pages(ctx):\n    return [{'kind': 'action', 'instruction': 'Snel!', 'duration_sec': 2}]\n")
+    server = LiveServer(tmp_path, games_dir=tmp_path / "games")
+    try:
+        leader = browser.new_page(viewport={"width": 1280, "height": 800})
+        leader.goto(server.url)
+        leader.get_by_label("Naam van de sessie").fill("Snel")
+        leader.get_by_role("button", name="Sessie maken").click()
+        leader.get_by_role("heading", name="Deelnemers").wait_for()
+        leader.get_by_role("link", name="Spel").first.click()
+        screen = browser.new_page(viewport={"width": 1280, "height": 720})
+        screen.goto(leader.get_by_role("link", name="#/scherm/").get_attribute("href"))
+        leader.get_by_role("button", name="Start").click()
+        screen.get_by_role("heading", name="Snel!").wait_for()
+        screen.get_by_text("Tijd is om. Antwoorden tellen niet meer mee.").wait_for(timeout=6000)
+        expect(screen.locator(".timer")).to_have_count(0)
+        leader.get_by_text("Nieuwe drukken tellen niet meer mee.").wait_for()
+        shot(screen, "time-over")
+    finally:
+        server.stop()

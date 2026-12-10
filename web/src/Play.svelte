@@ -4,6 +4,8 @@
   import { api } from './lib/api.js'
   import { liveSession } from './lib/live.svelte.js'
   import Feedback from './Feedback.svelte'
+  import Options from './Options.svelte'
+  import Standings from './Standings.svelte'
 
   let games = $state([])
   const channel = liveSession(() => app.sessionId)
@@ -63,9 +65,18 @@
         <button onclick={end}>Stop spel</button>
       </div>
 
+      {#if run.page.kind !== 'action' && run.page.text}<p>{run.page.text}</p>{/if}
+      {#if run.page.about != null}<Feedback feedback={run.feedback} />{/if}
+      {#if run.page.kind === 'result' || run.page.about != null}<Standings standings={state.standings} />{/if}
+
       {#if run.page.kind === 'action'}
         <p class="instruction">{run.page.instruction}</p>
-        {#if run.action.remaining_sec != null}<p class="muted">Nog {Math.ceil(run.action.remaining_sec)} s</p>{/if}
+        <Options options={run.page.options} />
+        {#if run.action.ended}
+          <p><span class="tag warn">Tijd is om</span> Nieuwe drukken tellen niet meer mee.</p>
+        {:else if run.action.remaining_sec != null}
+          <p class="muted">Nog {Math.ceil(run.action.remaining_sec)} s</p>
+        {/if}
         <p class="muted">{state.counts.chosen} van {state.counts.with_clicker} deelnemers hebben gekozen
           {#if state.counts.with_clicker < state.counts.active}· {state.counts.active - state.counts.with_clicker} zonder clicker{/if}</p>
         <Feedback feedback={run.feedback} total={state.counts.with_clicker} />
