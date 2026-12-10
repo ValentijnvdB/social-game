@@ -1,0 +1,47 @@
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --line: #e2e5ea;
+  --line-strong: #c9ced6;
+  --ink: #17202a;
+  --muted: #4b5563;
+  --accent: #1d4ed8;
+  --accent-soft: #e8eefc;
+  --accent-line: #bfd0f7;
+  --warn: #9a3412;
+  --warn-soft: #fff4ea;
+  --ok: #166534;
+  --ok-soft: #e7f6ec;
+  --radius: 8px;
+  /* No web fonts: the server may run without internet. */
+  --font: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Space Grotesk', Inter, system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.4 var(--font); }
+h1, h2 { font-family: var(--font-display); margin: 0; }
+h1 { font-size: 28px; font-weight: 700; }
+h2 { font-size: 16px; font-weight: 600; }
+a { color: var(--accent); }
+button, input, select { font: inherit; color: inherit; }
+
+button {
+  height: 40px; padding: 0 14px; border-radius: var(--radius);
+  border: 1px solid var(--line-strong); background: var(--surface); font-weight: 500; cursor: pointer;
+}
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.link { border: 0; background: transparent; color: var(--accent); padding: 0 6px; }
+button:disabled { opacity: 0.5; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+input.field, select.field {
+  height: 40px; border-radius: var(--radius); border: 1px solid var(--line-strong);
+  padding: 0 10px; background: var(--surface); min-width: 0;
+}
+
+.muted { color: var(--muted); }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+.tag { font-size: 11px; padding: 3px 7px; border-radius: 6px; background: var(--ok-soft); color: var(--ok); }
+.tag.warn { background: var(--warn-soft); color: var(--warn); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

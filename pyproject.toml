@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "social-game"
+version = "0.1.0"
+description = "Clicker game system: bridge, server and simulator for ESP-NOW wireless buttons"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+bridge = ["pyserial", "websockets"]
+server = ["fastapi", "uvicorn[standard]"]
+dev = ["pytest", "httpx", "pyserial", "websockets", "fastapi", "uvicorn[standard]"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["bridge", "server", "tools"]
+
+[tool.setuptools.packages.find]
+where = ["bridge", "server", "tools"]
+
+[tool.setuptools.package-data]
+clicker_server = ["migrations/*.sql"]

@@ -1,0 +1,17 @@
+# Private design documents (Dutch, not part of the public repository)
+dev-docs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Local data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+data/
+web/dist/
+web/node_modules/
