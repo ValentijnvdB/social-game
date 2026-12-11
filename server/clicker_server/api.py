@@ -23,6 +23,10 @@ class NewSession(BaseModel):
     name: str
 
 
+class SessionChange(BaseModel):
+    hide_presses: bool | None = None
+
+
 class NewParticipant(BaseModel):
     name: str
 
@@ -100,6 +104,10 @@ def create_router(conn: sqlite3.Connection, hub: Hub, now_us: Callable[[], int],
         s = guard(lambda: sessions.get_session(conn, session_id))
         s["participants"] = [with_live_code(p) for p in s["participants"]]
         return s
+
+    @router.patch("/sessions/{session_id}")
+    async def change_session(session_id: str, body: SessionChange):
+        return guard(lambda: sessions.update_session(conn, session_id, hide_presses=body.hide_presses))
 
     @router.post("/sessions/{session_id}/participants", status_code=201)
     async def add_participant(session_id: str, body: NewParticipant):

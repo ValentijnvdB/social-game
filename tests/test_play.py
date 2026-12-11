@@ -116,6 +116,26 @@ def test_button_map_applies_to_what_the_screen_shows(table):
     assert st(table)["last_presses"][0]["digits"] == "2"
 
 
+def test_leader_can_hide_presses_while_a_question_is_open(table):
+    play.start_run(table.conn, table.registry, table.sid, "test-clicker", table.now)
+    sessions.update_session(table.conn, table.sid, hide_presses=True)
+    table.now += SEC
+    table.press(MAC_A, 4)
+    s = st(table)
+    assert s["session"]["hide_presses"] is True
+    assert s["last_presses"][0]["digits"] == "4"            # not a question page: still shown
+    table.now += SEC
+    cmd(table, "next", page=0)
+    s = cmd(table, "next", page=1)
+    table.now += SEC
+    table.press(MAC_B, 2)
+    s = st(table)
+    assert s["run"]["page"]["kind"] == "action" and s["last_presses"] == []
+    assert s["counts"]["chosen"] == 1                       # choices still count
+    sessions.update_session(table.conn, table.sid, hide_presses=False)   # switched off during the question
+    assert [p["participant"] for p in st(table)["last_presses"]] == ["Bram", "Anna"]
+
+
 # ---- actions ------------------------------------------------------------------------------------------
 
 def test_choices_count_inside_the_action_and_clear_starts_over(table):

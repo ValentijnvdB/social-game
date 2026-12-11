@@ -23,6 +23,7 @@
   const send = (body) => act(() => api.runCommand(app.sessionId, body))
   const start = (gameId) => act(() => api.startRun(app.sessionId, gameId))
   const end = () => { if (confirm('Het spel stoppen?')) send({ cmd: 'end' }) }
+  const setHidePresses = (hide) => act(() => api.changeSession(app.sessionId, { hide_presses: hide }))
 </script>
 
 <h1>Spel</h1>
@@ -34,6 +35,13 @@
     Scherm voor de zaal: <a href={screenUrl} target="_blank" rel="noopener">{screenUrl}</a>
     {#if !live.connected}<span class="tag warn">Geen live verbinding</span>{/if}
   </p>
+  {#if state}
+    <label class="option">
+      <input type="checkbox" checked={state.session.hide_presses}
+             onchange={(e) => setHidePresses(e.currentTarget.checked)} />
+      Verberg wie wat drukt op het scherm zolang een vraag open is
+    </label>
+  {/if}
 
   {#if !run}
     <div class="grid">
@@ -91,6 +99,7 @@
 {/if}
 
 <style>
+  .option { display: flex; gap: 8px; align-items: center; cursor: pointer; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
   .game { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
   .game p { margin: 0; }

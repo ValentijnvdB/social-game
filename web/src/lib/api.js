@@ -51,6 +51,7 @@ export const api = {
   sessions: () => call('GET', '/sessions'),
   session: (id) => call('GET', `/sessions/${id}`),
   createSession: (name) => call('POST', '/sessions', { name }),
+  changeSession: (id, change) => call('PATCH', `/sessions/${id}`, change),
   addParticipant: (sessionId, name) => call('POST', `/sessions/${sessionId}/participants`, { name }),
   changeParticipant: (id, change) => call('PATCH', `/participants/${id}`, change),
   startPairing: (id) => call('POST', `/participants/${id}/pairing`),

@@ -66,6 +66,13 @@ def get_session(conn: sqlite3.Connection, session_id: str) -> dict:
     return s
 
 
+def update_session(conn: sqlite3.Connection, session_id: str, *, hide_presses: bool | None = None) -> dict:
+    _row(conn, "SELECT id FROM sessions WHERE id = ?", session_id)
+    if hide_presses is not None:
+        conn.execute("UPDATE sessions SET hide_presses = ? WHERE id = ?", (int(hide_presses), session_id))
+    return get_session(conn, session_id)
+
+
 # ---- participants -------------------------------------------------------------------------
 
 def add_participant(conn: sqlite3.Connection, session_id: str, name: str, now_us: int) -> dict:

@@ -190,10 +190,12 @@ def _windows(conn: sqlite3.Connection, run: sqlite3.Row, pages: list[dict], now_
 
 
 def state(conn: sqlite3.Connection, registry: GameRegistry, session_id: str, now_us: int) -> dict:
-    session = conn.execute("SELECT id, name FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    session = conn.execute("SELECT id, name, hide_presses FROM sessions WHERE id = ?", (session_id,)).fetchone()
     if session is None:
         raise NotFound("session")
-    out: dict[str, Any] = {"session": {"id": session["id"], "name": session["name"]}, "server_time_us": now_us,
+    out: dict[str, Any] = {"session": {"id": session["id"], "name": session["name"],
+                                       "hide_presses": bool(session["hide_presses"])},
+                           "server_time_us": now_us,
                            "run": None, "participants": [], "last_presses": [], "standings": []}
     run = get_run(conn, session_id)
     game = registry.get(run["game_id"]) if run else None
@@ -261,6 +263,8 @@ def state(conn: sqlite3.Connection, registry: GameRegistry, session_id: str, now
                 "ended": end is not None and end <= now_us,
             }
             out["run"]["feedback"] = game.feedback(page, plain(current), ctx)
+            if session["hide_presses"]:
+                out["last_presses"] = []             # the leader chose not to show who pressed what
         elif page.get("about") is not None:
             out["run"]["feedback"] = game.feedback(page, plain(choices_by_page.get(page["about"], {})), ctx)
 
