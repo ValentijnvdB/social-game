@@ -7,17 +7,20 @@ result on the next refresh without any special handling.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import uuid
 from collections.abc import Callable
 from typing import Any
 
-from . import sessions
+from . import quizzes, sessions
 from .events import load_events
 from .games import Game, GameRegistry, public_page
 from .ingest import master_to_server_us
 from .numbers import GAP_US, LONG_US, assemble
 
+QUIZ_GAME = "quiz"            # the game that plays the quizzes made on the website
+QUIZ_PREFIX = "quiz:"         # game id of one quiz in listings: quiz:<quiz id>
 RECENT_US = 30_000_000        # "last press" shows presses of the last 30 seconds
 ASSUMED_DELAY_US = 20_000     # used to place events when no clock samples exist yet
 
@@ -45,6 +48,26 @@ def _current_action(conn: sqlite3.Connection, run: sqlite3.Row) -> sqlite3.Row |
                         (run["id"], run["page_index"])).fetchone()
 
 
+def run_game(registry: GameRegistry, run: sqlite3.Row) -> Game:
+    """The game of a run, with the content (such as a quiz) that was copied into it at the start."""
+    game = registry.get(run["game_id"])
+    return game.with_content(json.loads(run["content"])) if run["content"] else game
+
+
+def _resolve(conn: sqlite3.Connection, registry: GameRegistry, game_id: str) -> Game:
+    """The game to start for a game id from the listing: a game folder, or quiz:<id>."""
+    try:
+        if game_id.startswith(QUIZ_PREFIX):
+            quiz = quizzes.get_quiz(conn, game_id[len(QUIZ_PREFIX):])
+            return registry.get(QUIZ_GAME).with_content(quizzes.content(quiz))
+        game = registry.get(game_id)
+    except (KeyError, quizzes.NotFound):
+        raise NotFound("game") from None
+    if not game.listed:
+        raise NotFound("game")                       # needs content, such as a quiz, to start
+    return game
+
+
 def _ctx(conn: sqlite3.Connection, session_id: str, game: Game, now_us: int) -> dict:
     people = conn.execute("SELECT id, name FROM participants WHERE session_id = ? AND status = 'active' "
                           "ORDER BY created_us, name", (session_id,)).fetchall()
@@ -63,18 +86,16 @@ def _close_actions(conn: sqlite3.Connection, run_id: str, now_us: int) -> None:
 def start_run(conn: sqlite3.Connection, registry: GameRegistry, session_id: str, game_id: str, now_us: int) -> None:
     if conn.execute("SELECT 1 FROM sessions WHERE id = ?", (session_id,)).fetchone() is None:
         raise NotFound("session")
-    try:
-        game = registry.get(game_id)
-    except KeyError:
-        raise NotFound("game") from None
+    game = _resolve(conn, registry, game_id)
     if get_run(conn, session_id) is not None:
         raise Conflict("a game is already playing in this session")
     pages = game.pages(_ctx(conn, session_id, game, now_us))
     run_id = _uid()
     conn.execute("BEGIN")
     try:
-        conn.execute("INSERT INTO runs (id, session_id, game_id, started_us) VALUES (?, ?, ?, ?)",
-                     (run_id, session_id, game_id, now_us))
+        conn.execute("INSERT INTO runs (id, session_id, game_id, started_us, content) VALUES (?, ?, ?, ?, ?)",
+                     (run_id, session_id, game.id, now_us,
+                      json.dumps(game.content) if game.content is not None else None))
         if pages[0]["kind"] == "action":
             _open_action(conn, run_id, 0, now_us)
         conn.execute("COMMIT")
@@ -93,7 +114,7 @@ def command(conn: sqlite3.Connection, registry: GameRegistry, session_id: str, c
         if cmd == "end":
             return                                   # already over
         raise Conflict("no game is playing")
-    game = registry.get(run["game_id"])
+    game = run_game(registry, run)
     pages = game.pages(_ctx(conn, session_id, game, now_us))
 
     if cmd in ("next", "prev"):
@@ -198,7 +219,7 @@ def state(conn: sqlite3.Connection, registry: GameRegistry, session_id: str, now
                            "server_time_us": now_us,
                            "run": None, "participants": [], "last_presses": [], "standings": []}
     run = get_run(conn, session_id)
-    game = registry.get(run["game_id"]) if run else None
+    game = run_game(registry, run) if run else None
     ctx = _ctx(conn, session_id, game, now_us) if game else None
 
     # Participants who have a clicker. Clickers that belong to nobody never count (decision B5).

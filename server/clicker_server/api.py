@@ -10,10 +10,10 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 
-from . import play, sessions
+from . import play, quizzes, sessions
 from .games import GameRegistry
 from .hub import Hub
 from .ingest import led_command
@@ -62,6 +62,20 @@ class DefectiveFlag(BaseModel):
     defective: bool
 
 
+class QuizQuestion(BaseModel):
+    text: str
+    options: list[str]
+    answer: int
+    seconds: float | None = None   # None: the quiz's default time; 0: no time limit
+    image: str | None = None       # id of an uploaded picture
+
+
+class QuizBody(BaseModel):
+    title: str
+    default_seconds: float | None = None
+    questions: list[QuizQuestion]
+
+
 def create_router(conn: sqlite3.Connection, hub: Hub, now_us: Callable[[], int], registry: GameRegistry,
                   notify: Callable[[], None] = lambda: None) -> APIRouter:
     router = APIRouter(prefix="/api")
@@ -70,7 +84,7 @@ def create_router(conn: sqlite3.Connection, hub: Hub, now_us: Callable[[], int],
         """Translate service errors to HTTP errors."""
         try:
             return fn()
-        except (sessions.NotFound, play.NotFound) as exc:
+        except (sessions.NotFound, play.NotFound, quizzes.NotFound) as exc:
             raise HTTPException(404, f"not found: {exc}")
         except (sessions.Conflict, play.Conflict) as exc:
             raise HTTPException(409, str(exc))
@@ -148,7 +162,53 @@ def create_router(conn: sqlite3.Connection, hub: Hub, now_us: Callable[[], int],
 
     @router.get("/games")
     async def list_games():
-        return registry.listing()
+        """The games to choose from: the game folders, and one entry per quiz."""
+        games = registry.listing()
+        if play.QUIZ_GAME in registry.games:
+            base = registry.get(play.QUIZ_GAME).manifest
+            for q in quizzes.list_quizzes(conn):
+                games.append({
+                    "id": play.QUIZ_PREFIX + q["id"], "quiz_id": q["id"], "name": q["title"],
+                    "description": f"Quiz met {q['question_count']} {'vraag' if q['question_count'] == 1 else 'vragen'}.",
+                    "min_players": base.get("min_players"), "max_players": base.get("max_players"),
+                    "duration_min": max(1, round(q["question_count"] * 1.5)),
+                    "difficulty": base.get("difficulty"), "digits": base.get("digits"),
+                })
+        return games
+
+    def quiz_args(body: QuizBody) -> tuple:
+        return body.title, body.default_seconds, [q.model_dump() for q in body.questions]
+
+    @router.get("/quizzes")
+    async def list_quizzes():
+        return quizzes.list_quizzes(conn)
+
+    @router.get("/quizzes/{quiz_id}")
+    async def get_quiz(quiz_id: str):
+        return guard(lambda: quizzes.get_quiz(conn, quiz_id))
+
+    @router.post("/quizzes", status_code=201)
+    async def create_quiz(body: QuizBody):
+        return guard(lambda: quizzes.create_quiz(conn, *quiz_args(body), now_us()))
+
+    @router.put("/quizzes/{quiz_id}")
+    async def update_quiz(quiz_id: str, body: QuizBody):
+        return guard(lambda: quizzes.update_quiz(conn, quiz_id, *quiz_args(body), now_us()))
+
+    @router.delete("/quizzes/{quiz_id}", status_code=204)
+    async def delete_quiz(quiz_id: str):
+        guard(lambda: quizzes.delete_quiz(conn, quiz_id))
+
+    @router.post("/images", status_code=201)
+    async def upload_image(request: Request):
+        """The picture is the request body itself, with its type as content-type."""
+        data = await request.body()
+        return {"id": guard(lambda: quizzes.add_image(conn, request.headers.get("content-type", ""), data, now_us()))}
+
+    @router.get("/images/{image_id}")
+    async def get_image(image_id: str):
+        mime, data = guard(lambda: quizzes.get_image(conn, image_id))
+        return Response(data, media_type=mime, headers={"cache-control": "public, max-age=31536000, immutable"})
 
     @router.get("/sessions/{session_id}/play")
     async def get_play_state(session_id: str):

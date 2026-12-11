@@ -7,10 +7,10 @@ export class ApiError extends Error {
   }
 }
 
-async function call(method, path, body) {
+async function call(method, path, body, raw = null) {
   let response
   try {
-    response = await fetch('api' + path, {
+    response = await fetch('api' + path, raw ? { method, headers: { 'content-type': raw }, body } : {
       method,
       headers: body === undefined ? undefined : { 'content-type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -41,6 +41,9 @@ function dutch(message) {
     ['a game is already playing', 'Er speelt al een spel in deze sessie.'],
     ['no game is playing', 'Er speelt geen spel.'],
     ['no free pairing code', 'Geen vrije koppelcode. Probeer het zo opnieuw.'],
+    ['the picture must be', 'Een plaatje moet PNG, JPEG, GIF of WebP zijn.'],
+    ['larger than 5 MB', 'Dit plaatje is groter dan 5 MB.'],
+    ['not found: quiz', 'Deze quiz bestaat niet meer.'],
   ]
   for (const [needle, text] of table) if (message.includes(needle)) return text
   return message
@@ -65,5 +68,14 @@ export const api = {
   games: () => call('GET', '/games'),
   startRun: (sessionId, gameId) => call('POST', `/sessions/${sessionId}/run`, { game_id: gameId }),
   runCommand: (sessionId, body) => call('POST', `/sessions/${sessionId}/run/command`, body),
+  quizzes: () => call('GET', '/quizzes'),
+  quiz: (id) => call('GET', `/quizzes/${id}`),
+  createQuiz: (quiz) => call('POST', '/quizzes', quiz),
+  updateQuiz: (id, quiz) => call('PUT', `/quizzes/${id}`, quiz),
+  deleteQuiz: (id) => call('DELETE', `/quizzes/${id}`),
+  uploadImage: (blob) => call('POST', '/images', blob, blob.type || 'application/octet-stream'),
   recent: (limit = 12) => call('GET', `/events/recent?limit=${limit}`),
 }
+
+/** Where the browser loads a picture from. */
+export const imageUrl = (id) => `api/images/${encodeURIComponent(id)}`

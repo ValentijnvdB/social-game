@@ -1,20 +1,59 @@
 <script>
   import { onMount } from 'svelte'
   import { app, act } from './lib/state.svelte.js'
-  import { api } from './lib/api.js'
+  import { api, imageUrl } from './lib/api.js'
   import { liveSession } from './lib/live.svelte.js'
+  import { blankQuiz, exportQuiz, importQuiz, toDraft } from './lib/quiz.js'
   import Feedback from './Feedback.svelte'
   import Options from './Options.svelte'
+  import QuizEditor from './QuizEditor.svelte'
   import Standings from './Standings.svelte'
 
   let games = $state([])
+  let editing = $state(null) // the draft of the quiz in the editor
   const channel = liveSession(() => app.sessionId)
   const live = channel.live
 
+  const loadGames = () => api.games().then((g) => { games = g }).catch((e) => { app.error = e.message })
+
   onMount(() => {
-    api.games().then((g) => { games = g }).catch((e) => { app.error = e.message })
+    loadGames()
     return () => channel.stop()
   })
+
+  const quizGames = $derived(games.filter((g) => g.quiz_id))
+  const otherGames = $derived(games.filter((g) => !g.quiz_id))
+
+  async function edit(quizId) {
+    const quiz = await act(() => api.quiz(quizId))
+    if (quiz) editing = toDraft(quiz)
+  }
+
+  async function copy(game) {
+    const quiz = await act(() => api.quiz(game.quiz_id))
+    if (!quiz) return
+    const { title, default_seconds, questions } = quiz
+    if (await act(() => api.createQuiz({ title: `${title} (kopie)`, default_seconds, questions }))) loadGames()
+  }
+
+  async function remove(game) {
+    if (!confirm(`De quiz "${game.name}" verwijderen? Dit kan niet ongedaan worden.`)) return
+    await act(() => api.deleteQuiz(game.quiz_id))
+    loadGames()
+  }
+
+  async function importFile(event) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+    const draft = await act(() => importQuiz(file))
+    if (draft) editing = draft // opens in the editor; saved when the leader presses Opslaan
+  }
+
+  function closeEditor(saved) {
+    editing = null
+    if (saved) loadGames()
+  }
 
   const state = $derived(live.state)
   const run = $derived(state?.run)
@@ -43,17 +82,44 @@
     </label>
   {/if}
 
-  {#if !run}
+  {#if editing}
+    <QuizEditor draft={editing} onclose={closeEditor} />
+  {:else if !run}
     <div class="grid">
-      {#each games as game (game.id)}
+      {#each otherGames as game (game.id)}
         <div class="panel game">
           <h2>{game.name}</h2>
           <p class="muted">{game.description}</p>
           <p class="meta">{game.duration_min} min · {game.min_players}–{game.max_players} spelers</p>
           <button class="primary" onclick={() => start(game.id)}>Start</button>
         </div>
+      {/each}
+    </div>
+
+    <div class="section-head">
+      <h2>Quizzen</h2>
+      <span class="grow"></span>
+      <label class="import">
+        <input type="file" accept="application/json,.json" class="sr-only" onchange={importFile} />
+        <span>Quiz importeren</span>
+      </label>
+      <button class="primary" onclick={() => (editing = blankQuiz())}>Nieuwe quiz</button>
+    </div>
+    <div class="grid">
+      {#each quizGames as game (game.id)}
+        <div class="panel game quiz">
+          <h2>{game.name}</h2>
+          <p class="muted">{game.description}</p>
+          <div class="actions">
+            <button class="primary" onclick={() => start(game.id)}>Start</button>
+            <button onclick={() => edit(game.quiz_id)}>Bewerken</button>
+            <button class="link" onclick={() => copy(game)}>Kopiëren</button>
+            <button class="link" onclick={() => act(() => exportQuiz(game.quiz_id))}>Exporteren</button>
+            <button class="link" onclick={() => remove(game)}>Verwijderen</button>
+          </div>
+        </div>
       {:else}
-        <p class="muted">Geen spellen gevonden in de map games/.</p>
+        <p class="muted">Nog geen quizzen. Maak er een met "Nieuwe quiz".</p>
       {/each}
     </div>
   {:else}
@@ -73,6 +139,7 @@
         <button onclick={end}>Stop spel</button>
       </div>
 
+      {#if run.page.image}<img class="picture" src={imageUrl(run.page.image)} alt="" />{/if}
       {#if run.page.kind !== 'action' && run.page.text}<p>{run.page.text}</p>{/if}
       {#if run.page.about != null}<Feedback feedback={run.feedback} />{/if}
       {#if run.page.kind === 'result' || run.page.about != null}<Standings standings={state.standings} />{/if}
@@ -100,6 +167,12 @@
 
 <style>
   .option { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  .section-head { display: flex; gap: 8px; align-items: center; margin-top: 28px; flex-wrap: wrap; }
+  .section-head h2 { font-size: 20px; }
+  .import span { display: inline-flex; align-items: center; height: 40px; padding: 0 14px; border-radius: var(--radius); border: 1px solid var(--line-strong); background: var(--surface); font-weight: 500; cursor: pointer; }
+  .import:focus-within span { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .picture { max-width: 320px; max-height: 200px; border-radius: var(--radius); object-fit: contain; align-self: flex-start; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin-top: 16px; }
   .game { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
   .game p { margin: 0; }

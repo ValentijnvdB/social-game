@@ -257,7 +257,7 @@ def test_stopped_participant_and_clickers_without_owner_do_not_count(table):
 def test_api_and_live_websocket(tmp_path):
     app = create_app(tmp_path / "s.sqlite", durable=False, web_dir=None)
     with TestClient(app) as client:
-        assert {g["id"] for g in client.get("/api/games").json()} == {"quiz", "test-clicker"}
+        assert {g["id"] for g in client.get("/api/games").json()} == {"quiz:voorbeeld", "test-clicker"}
         sid = client.post("/api/sessions", json={"name": "Live"}).json()["id"]
         anna = client.post(f"/api/sessions/{sid}/participants", json={"name": "Anna"}).json()
         with client.websocket_connect("/ws/bridge") as bridge:
@@ -311,7 +311,7 @@ def to_page(env, index):
 
 
 def test_quiz_scores_reveals_and_never_leaks_the_answer(table):
-    play.start_run(table.conn, table.registry, table.sid, "quiz", table.now)
+    play.start_run(table.conn, table.registry, table.sid, "quiz:voorbeeld", table.now)
     run = to_page(table, 2)                                         # question 1: Amsterdam is option 2
     assert run["page"]["kind"] == "action" and run["page"]["options"][1] == "Amsterdam"
     assert not any(k.startswith("_") for k in run["page"])          # the answer is not in the state
@@ -351,7 +351,7 @@ def test_quiz_scores_reveals_and_never_leaks_the_answer(table):
 
 
 def test_quiz_ranking_ties_and_people_who_never_answered(table):
-    play.start_run(table.conn, table.registry, table.sid, "quiz", table.now)
+    play.start_run(table.conn, table.registry, table.sid, "quiz:voorbeeld", table.now)
     to_page(table, 2)
     table.now += SEC
     table.press(MAC_B, 2)
@@ -362,7 +362,7 @@ def test_quiz_ranking_ties_and_people_who_never_answered(table):
 
 
 def test_quiz_choice_outside_the_options_is_wrong_and_counts_no_bar(table):
-    play.start_run(table.conn, table.registry, table.sid, "quiz", table.now)
+    play.start_run(table.conn, table.registry, table.sid, "quiz:voorbeeld", table.now)
     to_page(table, 4)                                               # question 2 has three options
     table.now += SEC
     table.press(MAC_A, 6)

@@ -309,8 +309,8 @@ def test_quiz_on_the_screen(live, browser):
     screen = browser.new_page(viewport={"width": 1280, "height": 720})
     screen.on("pageerror", lambda e: errors.append(str(e)))
     screen.goto(leader.get_by_role("link", name="#/scherm/").get_attribute("href"))
-    leader.locator(".game", has_text="Meerkeuzevragen").get_by_role("button", name="Start").click()
-    screen.get_by_role("heading", name="Quiz").wait_for()
+    leader.locator(".game", has_text="Voorbeeldquiz").get_by_role("button", name="Start").click()
+    screen.get_by_role("heading", name="Voorbeeldquiz").wait_for()
     leader.get_by_role("button", name="Volgende").click()
     screen.get_by_role("heading", name="Zo werkt het").wait_for()
     leader.get_by_role("button", name="Volgende").click()
@@ -353,3 +353,46 @@ def test_screen_says_when_the_time_is_over(tmp_path, browser):
         shot(screen, "time-over")
     finally:
         server.stop()
+
+
+def test_make_a_quiz_on_the_website_and_play_it(live, browser):
+    server, bridge = live
+    leader = browser.new_page(viewport={"width": 1280, "height": 900})
+    errors = []
+    leader.on("pageerror", lambda e: errors.append(str(e)))
+    leader.goto(server.url)
+    leader.get_by_label("Naam van de sessie").fill("Eigen quiz")
+    leader.get_by_role("button", name="Sessie maken").click()
+    leader.get_by_role("heading", name="Deelnemers").wait_for()
+    leader.get_by_role("link", name="Spel").first.click()
+
+    leader.get_by_role("button", name="Nieuwe quiz").click()
+    leader.get_by_role("button", name="Opslaan").first.click()
+    expect(leader.get_by_role("alert").filter(has_text="Geef de quiz een titel.")).to_be_visible()
+
+    leader.get_by_placeholder("Bijvoorbeeld: Muziekquiz").fill("Dierenquiz")
+    leader.get_by_label("Tekst van vraag 1").fill("Welk dier blaft?")
+    leader.get_by_label("Antwoord 1 van vraag 1").fill("Kat")
+    leader.get_by_label("Antwoord 2 van vraag 1").fill("Hond")
+    leader.get_by_label("Antwoord 2 is goed").check()
+    leader.get_by_role("button", name="+ Vraag toevoegen").click()
+    leader.get_by_label("Tekst van vraag 2").fill("Welk dier miauwt?")
+    leader.get_by_label("Antwoord 1 van vraag 2").fill("Kat")
+    leader.get_by_label("Antwoord 2 van vraag 2").fill("Koe")
+    leader.get_by_role("button", name="Vraag 2 omhoog").click()
+    expect(leader.get_by_label("Tekst van vraag 1")).to_have_value("Welk dier miauwt?")
+    leader.get_by_role("button", name="Opslaan").first.click()
+
+    card = leader.locator(".game").filter(has=leader.get_by_role("heading", name="Dierenquiz", exact=True))
+    expect(card).to_contain_text("Quiz met 2 vragen.")
+    card.get_by_role("button", name="Kopiëren").click()
+    expect(leader.locator(".game", has_text="Dierenquiz (kopie)")).to_be_visible()
+
+    screen = browser.new_page(viewport={"width": 1280, "height": 720})
+    screen.goto(leader.get_by_role("link", name="#/scherm/").get_attribute("href"))
+    card.get_by_role("button", name="Start").click()
+    screen.get_by_role("heading", name="Dierenquiz").wait_for()
+    leader.get_by_role("button", name="Volgende").click()
+    leader.get_by_role("button", name="Volgende").click()
+    screen.get_by_role("heading", name="Welk dier miauwt?").wait_for()
+    assert errors == []

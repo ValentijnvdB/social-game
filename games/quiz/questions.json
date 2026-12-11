@@ -1,9 +1,0 @@
-{
-  "title": "Quiz",
-  "questions": [
-    {"text": "Wat is de hoofdstad van Nederland?", "options": ["Rotterdam", "Amsterdam", "Den Haag", "Utrecht"], "answer": 2},
-    {"text": "Hoeveel poten heeft een spin?", "options": ["Zes", "Acht", "Tien"], "answer": 2},
-    {"text": "Welke kleur krijg je door blauw en geel te mengen?", "options": ["Groen", "Oranje", "Paars", "Bruin"], "answer": 1},
-    {"text": "In welk jaar begon de eerste Top 2000 op de radio?", "options": ["1989", "1999", "2009"], "answer": 2, "seconds": 30}
-  ]
-}

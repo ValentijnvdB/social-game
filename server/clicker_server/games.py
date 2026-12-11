@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from types import ModuleType
 
@@ -27,17 +27,31 @@ class Game:
     id: str
     manifest: dict
     module: ModuleType
+    content: dict | None = None     # what this run plays, such as a quiz; games get it as ctx["content"]
+
+    def with_content(self, content: dict | None) -> Game:
+        return replace(self, content=content)
 
     @property
     def name(self) -> str:
+        if self.content and self.content.get("title"):
+            return self.content["title"]
         return self.manifest["name"]
+
+    @property
+    def listed(self) -> bool:
+        """False for games that only start with content, such as the quiz (one card per quiz)."""
+        return bool(self.manifest.get("listed", True))
+
+    def _ctx(self, ctx: dict) -> dict:
+        return ctx if self.content is None else {**ctx, "content": self.content}
 
     @property
     def digits(self) -> int:
         return int(self.manifest.get("digits", 1))
 
     def pages(self, ctx: dict) -> list[dict]:
-        pages = self.module.pages(ctx)
+        pages = self.module.pages(self._ctx(ctx))
         if not pages or any(p.get("kind") not in PAGE_KINDS for p in pages):
             raise ValueError(f"game {self.id}: pages() must return pages of kind {sorted(PAGE_KINDS)}")
         return pages
@@ -47,7 +61,7 @@ class Game:
         `about` (the index of an action page whose choices they look back on)."""
         fn = getattr(self.module, "feedback", None)
         if fn is not None:
-            return fn(page, choices, ctx)
+            return fn(page, choices, self._ctx(ctx))
         bars: dict[str, int] = {}
         for choice in choices.values():
             bars[choice["digits"]] = bars.get(choice["digits"], 0) + 1
@@ -56,7 +70,7 @@ class Game:
     def score(self, page: dict, choices: dict, ctx: dict) -> dict[str, int]:
         """Points per participant id for one action page. Games without score() give none."""
         fn = getattr(self.module, "score", None)
-        return dict(fn(page, choices, ctx)) if fn is not None else {}
+        return dict(fn(page, choices, self._ctx(ctx))) if fn is not None else {}
 
     @property
     def has_score(self) -> bool:
@@ -96,4 +110,4 @@ class GameRegistry:
 
     def listing(self) -> list[dict]:
         keys = ("id", "name", "description", "min_players", "max_players", "duration_min", "difficulty", "digits")
-        return [{k: g.manifest.get(k) for k in keys} for g in self.games.values()]
+        return [{k: g.manifest.get(k) for k in keys} for g in self.games.values() if g.listed]

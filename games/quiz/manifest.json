@@ -7,5 +7,6 @@
   "duration_min": 20,
   "difficulty": 2,
   "digits": 1,
-  "valid_choices": [1, 2, 3, 4, 5, 6]
+  "valid_choices": [1, 2, 3, 4, 5, 6],
+  "listed": false
 }
